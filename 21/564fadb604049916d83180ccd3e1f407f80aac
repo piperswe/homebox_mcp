@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-22-oauth-design.md
+  s_31c5b63a36fd6a::t_1c835ddcf7858c 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "21564fadb604049916d83180ccd3e1f407f80aac",
+  "prompts": {},
+  "sessions": {
+    "s_31c5b63a36fd6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7802de66-61ca-4fe2-81e5-4b6276ba706c",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
