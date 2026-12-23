@@ -33,6 +33,40 @@ function parsePositiveInt(name: string, fallback: number): number {
   return value;
 }
 
+/** The origin clients reach this server at. Setting it turns OAuth on. */
+export function parsePublicUrl(raw: string | undefined): URL | undefined {
+  const value = (raw ?? "").trim();
+  if (!value) return undefined;
+  const fail = () =>
+    new Error(
+      `Environment variable MCP_PUBLIC_URL must be an HTTPS origin with no path, e.g. https://mcp.example.com, got: ${value}`,
+    );
+  if (!URL.canParse(value)) throw fail();
+  const url = new URL(value);
+  const local = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  if ((url.protocol !== "https:" && !local) || url.href !== `${url.origin}/`) throw fail();
+  return url;
+}
+
+// The auth token is both the sign-in password and the source of the signing key.
+const MIN_OAUTH_TOKEN_LENGTH = 16;
+
+export function assertOAuthConfig(mcp: {
+  publicUrl: URL | undefined;
+  transport: "stdio" | "http";
+  authToken: string;
+}): void {
+  if (!mcp.publicUrl) return;
+  if (mcp.transport !== "http") {
+    throw new Error("MCP_PUBLIC_URL (OAuth) requires MCP_TRANSPORT=http.");
+  }
+  if (mcp.authToken.length < MIN_OAUTH_TOKEN_LENGTH) {
+    throw new Error(
+      `MCP_PUBLIC_URL (OAuth) requires MCP_AUTH_TOKEN of at least ${MIN_OAUTH_TOKEN_LENGTH} characters.`,
+    );
+  }
+}
+
 export const config = {
   readonly: parseBoolYN("READONLY", "Y"),
   homebox: {
@@ -78,6 +112,9 @@ export const config = {
     // token on an otherwise reachable port lets anyone who can reach it
     // drive every tool this server exposes.
     authToken: process.env.MCP_AUTH_TOKEN ?? "",
+    // Set to enable OAuth sign-in (for clients such as ChatGPT). See
+    // README.md, "Connect ChatGPT".
+    publicUrl: parsePublicUrl(process.env.MCP_PUBLIC_URL),
     // Express's JSON body parser defaults to 100KB. A real photo upload
     // (items_attachment_add, actions_attach_photo_by_tag) or a non-trivial
     // CSV import (items_import) is base64-encoded inside that same
