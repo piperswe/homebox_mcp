@@ -3,15 +3,17 @@ import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/serv
 import {
   InvalidClientMetadataError,
   InvalidGrantError,
+  InvalidTargetError,
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import type { AuthorizationParams, OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
+import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { Response } from "express";
+import { renderLoginPage } from "./login.js";
 import { deriveKey, mac, sign, verify } from "./tokens.js";
 
 const CODE_TTL_MS = 5 * 60 * 1000;
+const SIGN_IN_TTL_SECONDS = 10 * 60;
 const ACCESS_TTL_SECONDS = 60 * 60;
 const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60;
 // A client_id carries its own registration and travels in URLs, so keep it small.
@@ -126,8 +128,22 @@ export function createOAuthProvider({ secret, resource }: { secret: string; reso
   return {
     clientsStore,
 
-    async authorize(_client: OAuthClientInformationFull, _params: AuthorizationParams, _res: Response) {
-      throw new Error("Sign-in page not implemented");
+    async authorize(client, params, res) {
+      if (params.resource && params.resource.href !== resource.href) {
+        throw new InvalidTargetError("Unknown resource");
+      }
+      const pending: PendingRequest = {
+        clientId: client.client_id,
+        redirectUri: params.redirectUri,
+        codeChallenge: params.codeChallenge,
+        resource: resource.href,
+        state: params.state,
+      };
+      renderLoginPage(res, {
+        request: sign("request", pending, key, SIGN_IN_TTL_SECONDS),
+        clientName: client.client_name,
+        redirectHost: new URL(params.redirectUri).host,
+      });
     },
 
     issueCode(request) {
