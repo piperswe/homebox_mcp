@@ -1,12 +1,23 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import express from "express";
-import { localhostHostValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
+import { rateLimit } from "express-rate-limit";
+import {
+  getOAuthProtectedResourceMetadataUrl,
+  mcpAuthRouter,
+} from "@modelcontextprotocol/sdk/server/auth/router.js";
+import {
+  hostHeaderValidation,
+  localhostHostValidation,
+} from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
 import { isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { config } from "../config.js";
+import { loginHandler } from "../auth/login.js";
+import { createOAuthProvider } from "../auth/provider.js";
+import { deriveKey, safeEqual } from "../auth/tokens.js";
+import { assertOAuthConfig, config } from "../config.js";
 import { activeTools } from "../tools/index.js";
 import { HomeboxApiError, isBinaryResponse } from "../homebox/client.js";
 import { logActivity } from "../logger.js";
@@ -112,6 +123,7 @@ export function buildServer(): McpServer {
 }
 
 export async function runMcpServer(): Promise<void> {
+  assertOAuthConfig(config.mcp);
   if (config.mcp.transport === "http") {
     await runHttpServer();
     return;
@@ -134,13 +146,19 @@ export async function runMcpServer(): Promise<void> {
  * before the tool handler ever sees them -- and once express.json() has
  * already rejected a request, no later middleware gets a chance to parse it
  * with a larger limit instead, so the app has to be built by hand here. */
-function createHttpApp(host: string, bodyLimitBytes: number) {
+function createHttpApp(host: string, bodyLimitBytes: number, publicHost?: string) {
   const app = express();
   app.use(express.json({ limit: bodyLimitBytes }));
 
   const localhostHosts = ["127.0.0.1", "localhost", "::1"];
   if (localhostHosts.includes(host)) {
-    app.use(localhostHostValidation());
+    // A reverse proxy or tunnel in front of a loopback bind forwards the
+    // public host name.
+    app.use(
+      publicHost
+        ? hostHeaderValidation(["localhost", "127.0.0.1", "[::1]", publicHost])
+        : localhostHostValidation(),
+    );
   } else if (host === "0.0.0.0" || host === "::") {
     console.warn(
       `Warning: Server is binding to ${host} without DNS rebinding protection. ` +
@@ -151,24 +169,10 @@ function createHttpApp(host: string, bodyLimitBytes: number) {
   return app;
 }
 
-/** Constant-time string compare that tolerates differing lengths (Node's
- * timingSafeEqual throws on a length mismatch instead of just returning
- * false), so a bearer-token check doesn't leak the expected length via
- * comparison time or an uncaught exception. */
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) {
-    timingSafeEqual(bufA, bufA);
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
-}
-
 /** Exported (only) so tests can close the returned http.Server; runMcpServer
  * is the normal production entry point and just awaits this and discards it. */
 export async function runHttpServer(): Promise<import("node:http").Server> {
-  const { httpHost, httpPort, httpPath, authToken } = config.mcp;
+  const { httpHost, httpPort, httpPath, authToken, publicUrl } = config.mcp;
 
   if (!authToken) {
     console.error(
@@ -179,25 +183,80 @@ export async function runHttpServer(): Promise<import("node:http").Server> {
     );
   }
 
-  const app = createHttpApp(httpHost, config.mcp.httpBodyLimitBytes);
+  const app = createHttpApp(httpHost, config.mcp.httpBodyLimitBytes, publicUrl?.hostname);
 
-  app.use((req: HttpRequest, res: HttpResponse, next: Next) => {
-    if (!authToken) {
+  // Behind a reverse proxy the rate limiters see one client address, so the
+  // limits are shared by everyone. Don't warn about the forwarded header.
+  const proxyTolerant = { xForwardedForHeader: false, forwardedHeader: false };
+
+  let oauth: { verify: (token: string) => Promise<unknown>; challenge: string } | undefined;
+  if (publicUrl) {
+    const resource = new URL(httpPath, publicUrl);
+    const provider = createOAuthProvider({ secret: authToken, resource });
+    const sharedLimit = { validate: proxyTolerant };
+    app.use(
+      mcpAuthRouter({
+        provider,
+        issuerUrl: publicUrl,
+        resourceServerUrl: resource,
+        resourceName: "homebox-mcp",
+        authorizationOptions: { rateLimit: sharedLimit },
+        // No limit: codes and tokens cannot be guessed, and a shared limit
+        // would let a stranger stop connected clients from refreshing.
+        tokenOptions: { rateLimit: false },
+        clientRegistrationOptions: { rateLimit: sharedLimit, clientSecretExpirySeconds: 0 },
+      }),
+    );
+    app.use("/login", loginHandler({ secret: authToken, key: deriveKey(authToken), provider }));
+    oauth = {
+      verify: (token) => provider.verifyAccessToken(token),
+      challenge: `resource_metadata="${getOAuthProtectedResourceMetadataUrl(resource)}"`,
+    };
+  }
+
+  const isAuthorized = async (provided: string): Promise<boolean> => {
+    if (!authToken || safeEqual(provided, `Bearer ${authToken}`)) return true;
+    const token = /^Bearer (\S+)$/i.exec(provided)?.[1];
+    if (!oauth || !token) return false;
+    try {
+      await oauth.verify(token);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Limits only requests that fail authentication. A limit on everything
+  // would let a stranger behind the same proxy lock out real clients.
+  const failureLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 100,
+    skip: (req) => isAuthorized(req.headers.authorization ?? ""),
+    validate: proxyTolerant,
+    message: { error: "too_many_requests" },
+  });
+
+  const requireAuth = async (req: HttpRequest, res: HttpResponse, next: Next) => {
+    const provided = req.header("authorization") ?? "";
+    if (await isAuthorized(provided)) {
       next();
       return;
     }
-    const provided = req.header("authorization") ?? "";
-    if (!safeEqual(provided, `Bearer ${authToken}`)) {
-      logActivity("MCP request rejected", {
-        method: req.method,
-        path: httpPath,
-        status: 401,
-      });
-      res.status(401).json({ error: "unauthorized" });
-      return;
+    logActivity("MCP request rejected", {
+      method: req.method,
+      path: httpPath,
+      status: 401,
+    });
+    // Points OAuth clients at the metadata that starts the sign-in flow.
+    if (oauth) {
+      const error = provided ? 'error="invalid_token", ' : "";
+      res.setHeader("WWW-Authenticate", `Bearer ${error}${oauth.challenge}`);
     }
-    next();
-  });
+    res.status(401).json({ error: "unauthorized" });
+  };
+  // With OAuth on, its own endpoints must stay reachable without a token.
+  if (oauth) app.use(httpPath, failureLimiter, requireAuth);
+  else app.use(failureLimiter, requireAuth);
 
   // Stateful: one McpServer + transport per client session, keyed by the
   // Mcp-Session-Id the transport generates on initialize and the client
@@ -305,6 +364,7 @@ export async function runHttpServer(): Promise<import("node:http").Server> {
         tools: activeTools().length,
         readonly: config.readonly,
         auth: authToken ? "on" : "off",
+        oauth: oauth ? "on" : "off",
       });
       startupSettled = true;
       resolve(server);
