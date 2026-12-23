@@ -1,0 +1,21 @@
+test/tools_registry.test.ts
+  s_92512d3ad90f43::t_0b1a0df04d690d 6
+CHANGELOG.md
+  s_92512d3ad90f43::t_0b1a0df04d690d 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ec902ed9b73f4928ed7e32ff8a2455af00887575",
+  "prompts": {},
+  "sessions": {
+    "s_92512d3ad90f43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7de1304e-be83-41fe-9df3-9686982cdcfd",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
