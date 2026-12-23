@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import express from "express";
 import { localhostHostValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
 import { isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { safeEqual } from "../auth/tokens.js";
 import { config } from "../config.js";
 import { activeTools } from "../tools/index.js";
 import { HomeboxApiError, isBinaryResponse } from "../homebox/client.js";
@@ -149,20 +150,6 @@ function createHttpApp(host: string, bodyLimitBytes: number) {
     );
   }
   return app;
-}
-
-/** Constant-time string compare that tolerates differing lengths (Node's
- * timingSafeEqual throws on a length mismatch instead of just returning
- * false), so a bearer-token check doesn't leak the expected length via
- * comparison time or an uncaught exception. */
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) {
-    timingSafeEqual(bufA, bufA);
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
 }
 
 /** Exported (only) so tests can close the returned http.Server; runMcpServer
