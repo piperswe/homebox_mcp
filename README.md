@@ -70,7 +70,7 @@ the [architecture guide](docs/ARCHITECTURE.md).
   `hay-kot/homebox` API is not supported.
 - A dedicated Homebox account for the MCP server. Its Homebox permissions
   still apply in addition to this server's `READONLY` setting.
-- Node.js 22 and npm for a source install, or Docker with Docker Compose for
+- Node.js 26 and npm for a source install, or Docker with Docker Compose for
   the container install.
 - An MCP client. Running this process in a terminal does not provide a chat
   interface.
@@ -259,6 +259,12 @@ against if this project changes it.
 The image runs this server with `MCP_TRANSPORT=http` and `restart:
 always`, publishing port 8765 (see `docker-compose.yml` to change it or
 bind to a specific interface).
+
+Prebuilt amd64 and arm64 images are published to GitHub Container Registry,
+so you can use one instead of building from source: replace `build: .` with
+`image: ghcr.io/piperswe/homebox_mcp:latest` in your `docker-compose.yml`.
+`latest` follows the `main` branch; `v*.*.*` git tags also publish versioned
+tags such as `1.2.3` and `1.2`.
 
 Follow startup, MCP request, tool-call, authentication, Homebox API, and error
 logs with:
