@@ -1,0 +1,25 @@
+.env.example
+  s_31c5b63a36fd6a::t_46bd322aeba23e 65-70
+CHANGELOG.md
+  s_31c5b63a36fd6a::t_55fd553c12877d 19
+README.md
+  s_31c5b63a36fd6a::t_297d902375ac8e 28,116,225-269,557-558
+docs/ARCHITECTURE.md
+  s_31c5b63a36fd6a::t_63b00b04996156 109-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8559d2f9f9261f1fcbeb233de322cebc1281765a",
+  "prompts": {},
+  "sessions": {
+    "s_31c5b63a36fd6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7802de66-61ca-4fe2-81e5-4b6276ba706c",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
