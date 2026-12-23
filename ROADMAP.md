@@ -10,7 +10,7 @@ The next four milestones cover automated checks, service reliability, deployment
 
 Make the checks contributors run locally repeatable for every proposed change.
 
-- [ ] GitHub Actions CI: Run dependency installation, type checking, tests, and application and Docker builds on every push and pull request with Node.js 22, and report production dependency audit findings without blocking the build.
+- [ ] GitHub Actions CI: Run dependency installation, type checking, tests, and application and Docker builds on every push and pull request with Node.js 26, and report production dependency audit findings without blocking the build.
 - [ ] TypeScript linting: Add an `npm run lint` command and run it in CI to catch unused code and imports.
 
 ## M2 — Service reliability

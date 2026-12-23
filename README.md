@@ -70,7 +70,7 @@ the [architecture guide](docs/ARCHITECTURE.md).
   `hay-kot/homebox` API is not supported.
 - A dedicated Homebox account for the MCP server. Its Homebox permissions
   still apply in addition to this server's `READONLY` setting.
-- Node.js 22 and npm for a source install, or Docker with Docker Compose for
+- Node.js 26 and npm for a source install, or Docker with Docker Compose for
   the container install.
 - An MCP client. Running this process in a terminal does not provide a chat
   interface.

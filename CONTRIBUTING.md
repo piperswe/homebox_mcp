@@ -9,7 +9,7 @@ scheduled yet, see [`docs/IDEAS.md`](docs/IDEAS.md).
 
 Requirements:
 
-- Node.js 22
+- Node.js 26
 - npm
 - A current Homebox instance only when manually testing live API behavior
 
