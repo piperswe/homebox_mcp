@@ -246,6 +246,7 @@ func BuildHTTPHandler(env *tools.Env) http.Handler {
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return BuildServer(env)
 	}, &mcp.StreamableHTTPOptions{
+		Stateless:                  true,
 		JSONResponse:               true,
 		MaxRequestBodyBytes:        mcpCfg.HTTPBodyLimitBytes,
 		DisableLocalhostProtection: true,
@@ -318,6 +319,10 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
 }
 
 func runHTTP(ctx context.Context, env *tools.Env) error {

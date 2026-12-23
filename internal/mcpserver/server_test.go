@@ -97,4 +97,63 @@ func TestHTTPAuthAndInitialize(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "homebox-mcp") {
 		t.Fatalf("expected server name in initialize response, got: %s", rec.Body.String())
 	}
+	if sid := rec.Header().Get("Mcp-Session-Id"); sid != "" {
+		t.Fatalf("expected stateless server not to set Mcp-Session-Id, got %q", sid)
+	}
+
+	// Follow-up request with a stale/unknown Mcp-Session-Id succeeds (does not 404).
+	listBody := `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+	req = httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewBufferString(listBody))
+	req.Host = "127.0.0.1:8765"
+	req.Header.Set("Authorization", "Bearer super-secret-token-1234")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Session-Id", "stale-session-from-before-restart")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for tools/list with stale Mcp-Session-Id, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"tools"`) {
+		t.Fatalf("expected tools list in response, got: %s", rec.Body.String())
+	}
+
+	// Follow-up request without Mcp-Session-Id also succeeds.
+	req = httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewBufferString(listBody))
+	req.Host = "127.0.0.1:8765"
+	req.Header.Set("Authorization", "Bearer super-secret-token-1234")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for tools/list without Mcp-Session-Id, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// GET and DELETE return 405 Method Not Allowed with Allow: POST in stateless mode.
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		req = httptest.NewRequest(method, "/mcp", nil)
+		req.Host = "127.0.0.1:8765"
+		req.Header.Set("Authorization", "Bearer super-secret-token-1234")
+		req.Header.Set("Accept", "text/event-stream")
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("expected 405 for %s in stateless mode, got %d", method, rec.Code)
+		}
+		if allow := rec.Header().Get("Allow"); allow != "POST" {
+			t.Fatalf("expected Allow: POST for %s, got %q", method, allow)
+		}
+	}
+}
+
+func TestStatusRecorderUnwrapSupportsFlush(t *testing.T) {
+	inner := httptest.NewRecorder()
+	rec := &statusRecorder{ResponseWriter: inner, status: http.StatusOK}
+	if err := http.NewResponseController(rec).Flush(); err != nil {
+		t.Fatalf("expected Flush via ResponseController to succeed, got: %v", err)
+	}
+	if !inner.Flushed {
+		t.Fatalf("expected underlying ResponseWriter to be flushed")
+	}
 }
