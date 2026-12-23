@@ -256,6 +256,11 @@ func BuildHTTPHandler(env *tools.Env) http.Handler {
 		provided := r.Header.Get("Authorization")
 		if !isAuthorized(provided) {
 			if failureLimiter.Blocked() {
+				logger.LogActivity("MCP request blocked", map[string]any{
+					"method": r.Method,
+					"path":   mcpCfg.HTTPPath,
+					"status": http.StatusTooManyRequests,
+				})
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "too_many_requests"})
@@ -308,7 +313,23 @@ func BuildHTTPHandler(env *tools.Env) http.Handler {
 				"or use authentication to protect your server.\n", mcpCfg.HTTPHost)
 	}
 
-	return handler
+	return requestLoggingMiddleware(handler)
+}
+
+func requestLoggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		rw := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rw, r)
+		logger.LogActivity("HTTP request", map[string]any{
+			"method":       r.Method,
+			"path":         r.URL.Path,
+			"status":       rw.status,
+			"durationMs":   time.Since(started).Milliseconds(),
+			"hasAuth":      r.Header.Get("Authorization") != "",
+			"hasSessionId": r.Header.Get("Mcp-Session-Id") != "",
+		})
+	})
 }
 
 type statusRecorder struct {
