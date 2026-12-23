@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { allTools } from "../src/tools/index.js";
 
-const ROOT = new URL(".", import.meta.url).pathname;
+const ROOT = new URL(".", import.meta.url);
 function read(relative: string): string {
   return readFileSync(new URL(relative, ROOT), "utf8");
 }
