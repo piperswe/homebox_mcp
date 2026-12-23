@@ -1,4 +1,5 @@
 import express, { type Response, type Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { logActivity } from "../logger.js";
 import type { HomeboxOAuthProvider, PendingRequest } from "./provider.js";
 import { safeEqual, verify } from "./tokens.js";
@@ -76,11 +77,22 @@ export function loginHandler({
   key: Buffer;
   provider: HomeboxOAuthProvider;
 }): Router {
-  const failures = new Map<string, { count: number; resetAt: number }>();
+  // Only wrong tokens count. Once over the limit, the right one is refused too.
+  const limiter = rateLimit({
+    windowMs: FAILURE_WINDOW_MS,
+    limit: MAX_FAILURES,
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+    validate: { xForwardedForHeader: false, forwardedHeader: false },
+    handler: (_req, res) => {
+      logActivity("OAuth sign-in blocked", { status: 429 });
+      sendPage(res, 429, "<p>Too many failed attempts. Try again in 15 minutes.</p>");
+    },
+  });
   const router = express.Router();
   router.use(express.urlencoded({ extended: false, limit: "16kb" }));
 
-  router.post("/", async (req, res) => {
+  router.post("/", limiter, async (req, res) => {
     const request = String(req.body?.request ?? "");
     const pending = verify<PendingRequest>("request", request, key);
     if (!pending) {
@@ -88,19 +100,7 @@ export function loginHandler({
       return;
     }
 
-    const address = req.ip ?? "";
-    let record = failures.get(address);
-    if (!record || record.resetAt <= Date.now()) {
-      record = { count: 0, resetAt: Date.now() + FAILURE_WINDOW_MS };
-    }
-    if (record.count >= MAX_FAILURES) {
-      logActivity("OAuth sign-in blocked", { status: 429 });
-      sendPage(res, 429, "<p>Too many failed attempts. Try again in 15 minutes.</p>");
-      return;
-    }
-
     if (!safeEqual(String(req.body?.token ?? ""), secret)) {
-      failures.set(address, { ...record, count: record.count + 1 });
       logActivity("OAuth sign-in failed", { status: 401 });
       const client = await provider.clientsStore.getClient(pending.clientId);
       renderLoginPage(

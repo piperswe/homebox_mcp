@@ -272,6 +272,8 @@ Know the limits before exposing this:
   limit is shared, so a stranger can lock you out for that long. The limits
   on starting a sign-in and registering a new client are shared the same way.
   Connected clients keep working.
+- After 100 requests with a missing or wrong token in 15 minutes, further ones
+  get `429`. Requests with a valid token are never limited.
 
 ### ocabra_telegram
 

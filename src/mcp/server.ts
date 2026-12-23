@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import {
   getOAuthProtectedResourceMetadataUrl,
   mcpAuthRouter,
@@ -184,24 +185,26 @@ export async function runHttpServer(): Promise<import("node:http").Server> {
 
   const app = createHttpApp(httpHost, config.mcp.httpBodyLimitBytes, publicUrl?.hostname);
 
+  // Behind a reverse proxy the rate limiters see one client address, so the
+  // limits are shared by everyone. Don't warn about the forwarded header.
+  const proxyTolerant = { xForwardedForHeader: false, forwardedHeader: false };
+
   let oauth: { verify: (token: string) => Promise<unknown>; challenge: string } | undefined;
   if (publicUrl) {
     const resource = new URL(httpPath, publicUrl);
     const provider = createOAuthProvider({ secret: authToken, resource });
-    // Behind a reverse proxy the rate limiters see one client address, so the
-    // limits are shared by everyone. Don't warn about the forwarded header.
-    const rateLimit = { validate: { xForwardedForHeader: false, forwardedHeader: false } };
+    const sharedLimit = { validate: proxyTolerant };
     app.use(
       mcpAuthRouter({
         provider,
         issuerUrl: publicUrl,
         resourceServerUrl: resource,
         resourceName: "homebox-mcp",
-        authorizationOptions: { rateLimit },
+        authorizationOptions: { rateLimit: sharedLimit },
         // No limit: codes and tokens cannot be guessed, and a shared limit
         // would let a stranger stop connected clients from refreshing.
         tokenOptions: { rateLimit: false },
-        clientRegistrationOptions: { rateLimit, clientSecretExpirySeconds: 0 },
+        clientRegistrationOptions: { rateLimit: sharedLimit, clientSecretExpirySeconds: 0 },
       }),
     );
     app.use("/login", loginHandler({ secret: authToken, key: deriveKey(authToken), provider }));
@@ -211,25 +214,33 @@ export async function runHttpServer(): Promise<import("node:http").Server> {
     };
   }
 
-  const requireAuth = async (req: HttpRequest, res: HttpResponse, next: Next) => {
-    if (!authToken) {
-      next();
-      return;
-    }
-    const provided = req.header("authorization") ?? "";
-    if (safeEqual(provided, `Bearer ${authToken}`)) {
-      next();
-      return;
-    }
+  const isAuthorized = async (provided: string): Promise<boolean> => {
+    if (!authToken || safeEqual(provided, `Bearer ${authToken}`)) return true;
     const token = /^Bearer (\S+)$/i.exec(provided)?.[1];
-    if (oauth && token) {
-      try {
-        await oauth.verify(token);
-        next();
-        return;
-      } catch {
-        // Fall through to the 401 below.
-      }
+    if (!oauth || !token) return false;
+    try {
+      await oauth.verify(token);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Limits only requests that fail authentication. A limit on everything
+  // would let a stranger behind the same proxy lock out real clients.
+  const failureLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 100,
+    skip: (req) => isAuthorized(req.headers.authorization ?? ""),
+    validate: proxyTolerant,
+    message: { error: "too_many_requests" },
+  });
+
+  const requireAuth = async (req: HttpRequest, res: HttpResponse, next: Next) => {
+    const provided = req.header("authorization") ?? "";
+    if (await isAuthorized(provided)) {
+      next();
+      return;
     }
     logActivity("MCP request rejected", {
       method: req.method,
@@ -244,8 +255,8 @@ export async function runHttpServer(): Promise<import("node:http").Server> {
     res.status(401).json({ error: "unauthorized" });
   };
   // With OAuth on, its own endpoints must stay reachable without a token.
-  if (oauth) app.use(httpPath, requireAuth);
-  else app.use(requireAuth);
+  if (oauth) app.use(httpPath, failureLimiter, requireAuth);
+  else app.use(failureLimiter, requireAuth);
 
   // Stateful: one McpServer + transport per client session, keyed by the
   // Mcp-Session-Id the transport generates on initialize and the client

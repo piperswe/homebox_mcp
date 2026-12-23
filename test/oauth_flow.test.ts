@@ -164,3 +164,18 @@ test("junk /token requests cannot stop a connected client from refreshing", asyn
   });
   assert.equal(res.status, 200);
 });
+
+// Last in the file: it uses up the failed-request allowance for this address.
+test("repeated bad credentials on /mcp get 429, without locking out valid ones", async () => {
+  const grant = await getCode();
+  const tokens = (await (await exchange(grant)).json()) as any;
+  let status = 0;
+  for (let i = 0; i < 101; i++) {
+    const res = await initialize("wrong");
+    status = res.status;
+    await res.arrayBuffer();
+  }
+  assert.equal(status, 429);
+  assert.equal((await initialize(TOKEN)).status, 200);
+  assert.equal((await initialize(tokens.access_token)).status, 200);
+});

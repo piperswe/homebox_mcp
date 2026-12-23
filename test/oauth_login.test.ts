@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
+import { authorizationHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/authorize.js";
 import express from "express";
 import { loginHandler } from "../src/auth/login.js";
 import { createOAuthProvider, type HomeboxOAuthProvider } from "../src/auth/provider.js";
@@ -22,19 +23,7 @@ beforeEach(async () => {
   provider = createOAuthProvider({ secret: SECRET, resource });
   const app = express();
   app.use("/login", loginHandler({ secret: SECRET, key, provider }));
-  app.get("/authorize", async (req, res) => {
-    const client = await provider.clientsStore.getClient(String(req.query.client_id));
-    await provider.authorize(
-      client!,
-      {
-        redirectUri: REDIRECT,
-        codeChallenge: "challenge",
-        state: String(req.query.state ?? ""),
-        resource: req.query.resource ? new URL(String(req.query.resource)) : undefined,
-      },
-      res,
-    ).catch((err) => res.status(418).send(err.constructor.name));
-  });
+  app.use("/authorize", authorizationHandler({ provider }));
   await new Promise<void>((done) => (server = app.listen(0, "127.0.0.1", () => done())));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -46,8 +35,17 @@ async function openPage(state = "xyz", clientName = "ChatGPT", extra = "") {
     client_name: clientName,
     token_endpoint_auth_method: "none",
   } as any);
-  return fetch(`${base}/authorize?client_id=${client.client_id}&state=${encodeURIComponent(state)}${extra}`);
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: client.client_id,
+    code_challenge: "challenge",
+    code_challenge_method: "S256",
+    state,
+  });
+  return fetch(`${base}/authorize?${query}${extra}`, { redirect: "manual" });
 }
+
+const destination = (html: string) => html.match(/sent to\s*<strong>([^<]*)<\/strong>/)?.[1];
 
 const hidden = (html: string) => html.match(/name="request" value="([^"]+)"/)![1];
 
@@ -58,14 +56,14 @@ test("page shows the redirect host and escapes client name", async () => {
   const res = await openPage('"><script>1</script>', "<img src=x>");
   const html = await res.text();
   assert.equal(res.status, 200);
-  assert.ok(html.includes("chatgpt.com"));
+  assert.equal(destination(html), "chatgpt.com");
   assert.ok(html.includes("&lt;img src=x&gt;"));
   assert.ok(!html.includes("<img") && !html.includes("<script"));
 });
 
 test("a foreign resource is refused before any page is shown", async () => {
   const res = await openPage("xyz", "ChatGPT", "&resource=https%3A%2F%2Fevil.example%2Fmcp");
-  assert.equal(await res.text(), "InvalidTargetError");
+  assert.equal(new URL(res.headers.get("location")!).searchParams.get("error"), "invalid_target");
 });
 
 test("headers forbid caching and framing, without restricting form-action", async () => {
@@ -84,7 +82,7 @@ test("wrong token re-renders with 401; the right token then redirects with code 
   const wrong = await submit(request, "nope");
   assert.equal(wrong.status, 401);
   const retryPage = await wrong.text();
-  assert.ok(retryPage.includes("chatgpt.com"));
+  assert.equal(destination(retryPage), "chatgpt.com");
 
   const right = await submit(hidden(retryPage), SECRET);
   assert.equal(right.status, 302);
