@@ -106,6 +106,17 @@ corrupt the JSON-RPC stream. The spawning MCP client owns process lifecycle and
 supplies configuration through its environment or the process working
 directory's `.env`.
 
+### OAuth (optional)
+
+When `MCP_PUBLIC_URL` is set, the server is also its own OAuth authorization
+server. The MCP SDK's router serves discovery, client registration,
+`/authorize` and `/token`; `src/auth/provider.ts` signs registrations and
+tokens with a key derived from `MCP_AUTH_TOKEN`, and `src/auth/login.ts` is the
+sign-in page. Only unredeemed authorization codes are held in memory. The MCP
+route then accepts either the static token or a signed access token, and its
+`401` responses carry a `WWW-Authenticate` header pointing at the discovery
+metadata.
+
 ### Streamable HTTP
 
 Express owns the listening socket. Optional MCP authentication middleware

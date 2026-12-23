@@ -16,6 +16,7 @@ This file records notable changes to homebox-mcp and follows
 
 ### Added
 
+- **OAuth sign-in**: Setting `MCP_PUBLIC_URL` lets clients such as ChatGPT connect over HTTPS, signing in with `MCP_AUTH_TOKEN`. The static bearer token keeps working.
 - **Continuous integration**: GitHub Actions runs type checking, tests and builds on pushes to `main`, version tags and pull requests.
 - **Published container images**: Multi-architecture (amd64 and arm64) images are pushed to GitHub Container Registry. `latest` tracks `main`; `v*.*.*` tags publish versioned images.
 - **Tool reference validation**: Added automated assertions to catch mismatches in tool names, access levels, and documented counts.

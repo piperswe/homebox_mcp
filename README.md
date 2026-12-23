@@ -25,6 +25,7 @@ host/container — see "Running as an HTTP service" below.
 - [Setup](#setup)
 - [Running](#running)
 - [Client configuration](#client-configuration)
+- [Connect ChatGPT](#connect-chatgpt)
 - [Docker](#docker)
 - [Tool coverage](#tool-coverage)
 - [Security checklist](#security-checklist)
@@ -112,6 +113,7 @@ required, then restart the server.
 | `MCP_TRANSPORT` | no | `stdio` (default) or `http` — see "Running as an HTTP service". |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` / `MCP_HTTP_PATH` | no | Only used when `MCP_TRANSPORT=http`. Defaults: `0.0.0.0`, `8765`, `/mcp`. |
 | `MCP_AUTH_TOKEN` | no | Only used when `MCP_TRANSPORT=http` — required in practice; see "Running as an HTTP service". |
+| `MCP_PUBLIC_URL` | no | Only used when `MCP_TRANSPORT=http`. The HTTPS origin clients reach this server at, e.g. `https://homebox-mcp.example.com`. Setting it turns on OAuth sign-in; see "Connect ChatGPT". |
 | `MCP_HTTP_BODY_LIMIT_BYTES` | no | Only used when `MCP_TRANSPORT=http`. Max JSON request body size, in bytes. Default `10485760` (10MiB) — raise it if a photo upload (`items_attachment_add`, `actions_attach_photo_by_tag`) or CSV import (`items_import`) is rejected as too large. |
 
 `READONLY` is enforced at the tool-registration layer: when `READONLY=Y`,
@@ -219,6 +221,51 @@ different working directory. Restart the MCP client after changing its
 configuration or rebuilding the server. Environment variables configured in
 the client take precedence over relying on a project-local `.env` whose
 location may not be the client's working directory.
+
+### Connect ChatGPT
+
+ChatGPT connects over the internet and signs in with OAuth. This server
+handles the sign-in itself: its sign-in page asks for `MCP_AUTH_TOKEN`.
+
+1. Put the server behind HTTPS with a reverse proxy or tunnel that ChatGPT can
+   reach. The server itself speaks plain HTTP. Forward every path, not only
+   `/mcp`: sign-in also uses `/.well-known/`, `/register`, `/authorize`,
+   `/login` and `/token`. With Caddy, for example:
+
+   ```
+   homebox-mcp.example.com {
+       reverse_proxy 127.0.0.1:8765
+   }
+   ```
+
+2. Set these and restart:
+
+   ```
+   MCP_TRANSPORT=http
+   MCP_AUTH_TOKEN=<output of: openssl rand -hex 32>
+   MCP_PUBLIC_URL=https://homebox-mcp.example.com
+   ```
+
+   `MCP_PUBLIC_URL` is the origin only, with no path, and the token must be at
+   least 16 characters. The server refuses to start otherwise.
+3. In ChatGPT, open [Plugins](https://chatgpt.com/plugins), select the plus
+   button, then **Add custom MCP server**. Enter
+   `https://homebox-mcp.example.com/mcp` as the server URL and choose OAuth.
+4. On the sign-in page, check where it says you will be sent, then enter the
+   token.
+
+Clients that send `Authorization: Bearer <MCP_AUTH_TOKEN>` keep working.
+
+Know the limits before exposing this:
+
+- Anyone who signs in has the same access: your Homebox account, limited only
+  by `READONLY`. Keep `READONLY=Y` unless ChatGPT should change inventory.
+- Nothing is stored. Sign-ins survive restarts, but you cannot revoke one
+  client. Changing `MCP_AUTH_TOKEN` signs every client out.
+- Refresh tokens last 30 days, renewed on each use, and a reused one is not
+  detected. If one may have leaked, change `MCP_AUTH_TOKEN`.
+- Ten wrong tokens block the sign-in page for 15 minutes. Behind a proxy that
+  limit is shared, so a stranger can lock you out for that long.
 
 ### ocabra_telegram
 
@@ -507,8 +554,8 @@ Type declarations are development dependencies, so an install created with
 `--omit=dev` is suitable for running `dist/`, but not for compiling the
 TypeScript sources.
 
-There is currently no automated test suite. Before submitting a change, run
-both `npm run typecheck` and `npm run build`. Tool implementations live in
+Before submitting a change, run `npm test`, `npm run typecheck` and
+`npm run build`. Tool implementations live in
 `src/tools/`; the shared Homebox HTTP client lives in `src/homebox/client.ts`,
 and transport registration lives in `src/mcp/server.ts`.
 
