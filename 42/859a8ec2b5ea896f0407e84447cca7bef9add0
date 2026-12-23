@@ -1,0 +1,23 @@
+src/auth/provider.ts
+  s_31c5b63a36fd6a::t_1bfceb729b6ce5 6,9,12,16,131-146
+src/auth/login.ts
+  s_31c5b63a36fd6a::t_1bfceb729b6ce5 1-127
+test/oauth_login.test.ts
+  s_31c5b63a36fd6a::t_4b104ab6d8e0fb 1-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42859a8ec2b5ea896f0407e84447cca7bef9add0",
+  "prompts": {},
+  "sessions": {
+    "s_31c5b63a36fd6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7802de66-61ca-4fe2-81e5-4b6276ba706c",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
