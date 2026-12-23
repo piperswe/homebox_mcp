@@ -1,4 +1,6 @@
-FROM node:26-alpine AS build
+# tsc output is portable, so compile on the build machine even when
+# cross-building for another architecture.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci

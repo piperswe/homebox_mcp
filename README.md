@@ -260,6 +260,12 @@ The image runs this server with `MCP_TRANSPORT=http` and `restart:
 always`, publishing port 8765 (see `docker-compose.yml` to change it or
 bind to a specific interface).
 
+Prebuilt amd64 and arm64 images are published to GitHub Container Registry,
+so you can use one instead of building from source: replace `build: .` with
+`image: ghcr.io/piperswe/homebox_mcp:latest` in your `docker-compose.yml`.
+`latest` follows the `main` branch; `v*.*.*` git tags also publish versioned
+tags such as `1.2.3` and `1.2`.
+
 Follow startup, MCP request, tool-call, authentication, Homebox API, and error
 logs with:
 

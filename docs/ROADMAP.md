@@ -1,4 +1,4 @@
-- [ ] Add a GitHub Actions CI workflow (there is none: no `.github/` directory yet) that runs on every push and pull request with Node.js 26: `npm ci`, `npm run typecheck`, `npm test`, `npm run build` and `docker build .`, the same commands contributors run locally. Add `npm audit --omit=dev` as a non-blocking step.
+- [x] Add a GitHub Actions CI workflow (there is none: no `.github/` directory yet) that runs on every push and pull request with Node.js 26: `npm ci`, `npm run typecheck`, `npm test`, `npm run build` and `docker build .`, the same commands contributors run locally. Add `npm audit --omit=dev` as a non-blocking step.
 
 - [ ] Add a linter (`eslint` with `typescript-eslint`, or `biome`) as `npm run lint`, run it in CI, and fix what it reports. Nothing checks for unused code or imports today beyond `tsc`.
 
