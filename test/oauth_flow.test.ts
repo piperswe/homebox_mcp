@@ -151,3 +151,16 @@ test("a foreign resource parameter is redirected back with an error", async () =
   assert.equal(res.status, 302);
   assert.equal(new URL(res.headers.get("location")!).searchParams.get("error"), "invalid_target");
 });
+
+test("junk /token requests cannot stop a connected client from refreshing", async () => {
+  const grant = await getCode();
+  const tokens = (await (await exchange(grant)).json()) as any;
+  // Behind a proxy everyone shares one address, so a limit here is a shared lockout.
+  for (let i = 0; i < 60; i++) await (await tokenRequest({ grant_type: "refresh_token" })).arrayBuffer();
+  const res = await tokenRequest({
+    grant_type: "refresh_token",
+    client_id: grant.clientId,
+    refresh_token: tokens.refresh_token,
+  });
+  assert.equal(res.status, 200);
+});

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import { scryptSync } from "node:crypto";
+import { test } from "node:test";
 import { InvalidClientMetadataError, InvalidGrantError, InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { createOAuthProvider, type HomeboxOAuthProvider } from "../src/auth/provider.js";
 import { deriveKey, sign, verify } from "../src/auth/tokens.js";
@@ -117,4 +118,25 @@ test("verifyAccessToken rejects a refresh token and a token signed under a diffe
     createOAuthProvider({ secret: SECRET, resource: new URL("https://other.example.com/mcp") }).verifyAccessToken(tokens.access_token),
     InvalidTokenError,
   );
+});
+
+test("the signing key is derived slowly, so a signed client_id is poor material for guessing the token", () => {
+  // /register hands anyone a signature made with this key.
+  const expected = scryptSync(SECRET, "homebox-mcp oauth signing key v1", 32, {
+    N: 2 ** 17,
+    r: 8,
+    p: 1,
+    maxmem: 256 * 1024 * 1024,
+  });
+  assert.deepEqual(deriveKey(SECRET), expected);
+});
+
+test("a client that asks for Basic auth, or names no method, is told to use client_secret_post", async () => {
+  // Basic is what an unstated method means, and the SDK's token endpoint only reads the body.
+  for (const method of [undefined, "client_secret_basic"]) {
+    const client = await register(make(), { token_endpoint_auth_method: method });
+    assert.equal(client.token_endpoint_auth_method, "client_secret_post");
+    assert.ok(client.client_secret);
+    assert.equal((await make().clientsStore.getClient(client.client_id))?.token_endpoint_auth_method, "client_secret_post");
+  }
 });

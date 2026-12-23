@@ -91,10 +91,13 @@ export function createOAuthProvider({ secret, resource }: { secret: string; reso
     },
     registerClient(metadata) {
       assertAllowedMetadata(metadata);
+      // The SDK's token endpoint reads client credentials from the body only,
+      // so a confidential client must be told to send them there.
+      const authMethod = metadata.token_endpoint_auth_method === "none" ? "none" : "client_secret_post";
       const data: ClientData = {
         redirect_uris: metadata.redirect_uris,
         client_name: metadata.client_name,
-        token_endpoint_auth_method: metadata.token_endpoint_auth_method,
+        token_endpoint_auth_method: authMethod,
       };
       const clientId = sign("client", data, key);
       return { ...metadata, ...clientInfo(clientId, data) };

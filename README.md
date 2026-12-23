@@ -246,6 +246,10 @@ handles the sign-in itself: its sign-in page asks for `MCP_AUTH_TOKEN`.
    MCP_PUBLIC_URL=https://homebox-mcp.example.com
    ```
 
+   Generate the token randomly, as above. Anyone can use the public endpoints
+   to test guesses at it on their own hardware, so a memorable phrase is not
+   safe however long it is.
+
    `MCP_PUBLIC_URL` is the origin only, with no path, and the token must be at
    least 16 characters. The server refuses to start otherwise.
 3. In ChatGPT, open [Plugins](https://chatgpt.com/plugins), select the plus
@@ -265,7 +269,9 @@ Know the limits before exposing this:
 - Refresh tokens last 30 days, renewed on each use, and a reused one is not
   detected. If one may have leaked, change `MCP_AUTH_TOKEN`.
 - Ten wrong tokens block the sign-in page for 15 minutes. Behind a proxy that
-  limit is shared, so a stranger can lock you out for that long.
+  limit is shared, so a stranger can lock you out for that long. The limits
+  on starting a sign-in and registering a new client are shared the same way.
+  Connected clients keep working.
 
 ### ocabra_telegram
 

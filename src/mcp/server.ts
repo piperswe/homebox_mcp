@@ -188,8 +188,8 @@ export async function runHttpServer(): Promise<import("node:http").Server> {
   if (publicUrl) {
     const resource = new URL(httpPath, publicUrl);
     const provider = createOAuthProvider({ secret: authToken, resource });
-    // Behind a reverse proxy the rate limiters see one client address. That
-    // only makes the limits shared, so don't warn about the forwarded header.
+    // Behind a reverse proxy the rate limiters see one client address, so the
+    // limits are shared by everyone. Don't warn about the forwarded header.
     const rateLimit = { validate: { xForwardedForHeader: false, forwardedHeader: false } };
     app.use(
       mcpAuthRouter({
@@ -198,7 +198,9 @@ export async function runHttpServer(): Promise<import("node:http").Server> {
         resourceServerUrl: resource,
         resourceName: "homebox-mcp",
         authorizationOptions: { rateLimit },
-        tokenOptions: { rateLimit },
+        // No limit: codes and tokens cannot be guessed, and a shared limit
+        // would let a stranger stop connected clients from refreshing.
+        tokenOptions: { rateLimit: false },
         clientRegistrationOptions: { rateLimit, clientSecretExpirySeconds: 0 },
       }),
     );

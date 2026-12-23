@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, scryptSync, timingSafeEqual } from "node:crypto";
 
 export type TokenType = "client" | "request" | "access" | "refresh";
 
@@ -16,10 +16,24 @@ export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
+const derivedKeys = new Map<string, Buffer>();
+
 /** The signing key is derived from MCP_AUTH_TOKEN, so rotating that token
- * invalidates everything previously signed. */
+ * invalidates everything previously signed. The derivation is deliberately
+ * slow: anyone can obtain a signature (by registering a client) and test
+ * guesses at the token against it offline. */
 export function deriveKey(secret: string): Buffer {
-  return createHmac("sha256", secret).update("homebox-mcp oauth signing key v1").digest();
+  let key = derivedKeys.get(secret);
+  if (!key) {
+    key = scryptSync(secret, "homebox-mcp oauth signing key v1", 32, {
+      N: 2 ** 17,
+      r: 8,
+      p: 1,
+      maxmem: 256 * 1024 * 1024,
+    });
+    derivedKeys.set(secret, key);
+  }
+  return key;
 }
 
 export function mac(value: string, key: Buffer): string {
